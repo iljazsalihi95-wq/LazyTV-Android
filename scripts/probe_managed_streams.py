@@ -32,6 +32,22 @@ def probe(server):
                         sample.update(status=response.status, bytes=len(chunk), content_type=response.headers.get_content_type(), manifest=chunk.lstrip().startswith(b'#EXTM3U'))
             except urllib.error.HTTPError as error:
                 sample['status'] = error.code
+                # If this is an ordinary Xtream URL, check the same stored account.
+                # Emit authorization state only, never identity or request details.
+                if error.code == 511:
+                    parsed = urllib.parse.urlsplit(url)
+                    parts = parsed.path.strip('/').split('/')
+                    if len(parts) >= 4 and parts[0] == 'live':
+                        try:
+                            query = urllib.parse.urlencode({'username': urllib.parse.unquote(parts[1]), 'password': urllib.parse.unquote(parts[2])})
+                            account_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, '/player_api.php', query, ''))
+                            with urllib.request.urlopen(urllib.request.Request(account_url, headers=HEADERS), timeout=10) as response:
+                                account = json.load(response).get('user_info', {})
+                            sample['account_auth'] = str(account.get('auth', 'unknown'))
+                            state = str(account.get('status', 'unknown'))
+                            sample['account_status'] = state if state.lower() in ('active', 'expired', 'disabled', 'banned') else 'unknown'
+                        except Exception as account_error:
+                            sample['account_check_error_type'] = type(account_error).__name__
             except Exception as error:
                 sample['error_type'] = type(error).__name__
             report['samples'].append(sample)

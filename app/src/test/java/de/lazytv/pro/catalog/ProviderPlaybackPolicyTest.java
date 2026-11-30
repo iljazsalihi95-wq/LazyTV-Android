@@ -19,7 +19,7 @@ public class ProviderPlaybackPolicyTest {
         assertSame(supplied,ProviderPlaybackPolicy.retryHeaders(supplied,explicit,403,1));
     }
     @Test public void refusalsAndFreshLinkRecoveryAreBounded(){
-        for(int code:new int[]{402,404,405,406,415,451})assertFalse(ProviderPlaybackPolicy.shouldRetry(code,0));
+        for(int code:new int[]{402,404,405,406,415,451,511})assertFalse(ProviderPlaybackPolicy.shouldRetry(code,0));
         assertTrue(ProviderPlaybackPolicy.shouldRetry(458,0));assertFalse(ProviderPlaybackPolicy.shouldRetry(458,1));
         for(int code:new int[]{401,403,409}){assertTrue(ProviderPlaybackPolicy.shouldRetry(code,0));assertFalse(ProviderPlaybackPolicy.shouldRetry(code,1));}
         assertTrue(ProviderPlaybackPolicy.shouldRetry(429,1));assertFalse(ProviderPlaybackPolicy.shouldRetry(429,2));
