@@ -115,6 +115,7 @@ jobs:
             echo "Production activation endpoint not configured; release activation cannot be end-to-end tested yet."
           fi
       - name: Publish verified public update when production signing is configured
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           LAZYTV_SIGNING_STORE_PASSWORD: ${{ secrets.LAZYTV_SIGNING_STORE_PASSWORD }}
