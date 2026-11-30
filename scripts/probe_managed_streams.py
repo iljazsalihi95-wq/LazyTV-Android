@@ -19,7 +19,7 @@ def probe(server):
             data = json.load(response)
         rows = [r for r in data.get('channels', []) if r.get('active', True)]
         report.update(ok=data.get('ok', False), channels=len(rows), samples=[])
-        for row in rows[:2]:
+        for sample_index, row in enumerate(rows[:2]):
             sample = {}
             try:
                 url = row.get('url', '')
@@ -35,6 +35,19 @@ def probe(server):
                 # If this is an ordinary Xtream URL, check the same stored account.
                 # Emit authorization state only, never identity or request details.
                 if error.code == 511:
+                    if sample_index == 0:
+                        sample['client_checks'] = []
+                        for agent in ['IPTVSmartersPro', 'VLC/3.0.21 LibVLC/3.0.21']:
+                            client = {'client': agent}
+                            try:
+                                headers = dict(HEADERS, **{'User-Agent': agent})
+                                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as response:
+                                    client.update(status=response.status, bytes=len(response.read(188)))
+                            except urllib.error.HTTPError as client_error:
+                                client['status'] = client_error.code
+                            except Exception as client_error:
+                                client['error_type'] = type(client_error).__name__
+                            sample['client_checks'].append(client)
                     parsed = urllib.parse.urlsplit(url)
                     parts = parsed.path.strip('/').split('/')
                     if len(parts) >= 4 and parts[0] == 'live':
