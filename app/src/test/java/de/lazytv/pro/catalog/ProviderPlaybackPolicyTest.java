@@ -5,6 +5,19 @@ import static org.junit.Assert.*;
 import java.util.*;
 
 public class ProviderPlaybackPolicyTest {
+    @Test public void managedDirectDefaultCanRecoverAForbiddenClientButProviderAgentIsPreserved(){
+        StreamItem item=new StreamItem("1","Channel","c","","http://fixture.invalid/live.ts","",CatalogType.LIVE);
+        ResolvedStream direct=DirectPlaybackRequest.resolve(item,item.streamUrl,"LIVE");
+        for(int code:new int[]{403,409}){
+            ResolvedStream retry=ProviderPlaybackPolicy.retryHeaders(direct,item,code,1);
+            assertEquals("IPTVSmartersPro",retry.headers.get("User-Agent"));assertEquals(direct.url,retry.url);
+            assertSame(direct,ProviderPlaybackPolicy.retryHeaders(direct,item,code,2));
+        }
+        Map<String,String> metadata=new HashMap<>();metadata.put("User-Agent",direct.headers.get("User-Agent"));
+        StreamItem explicit=new StreamItem("1","Channel","c","",item.streamUrl,"",CatalogType.LIVE,Collections.emptyList(),metadata);
+        ResolvedStream supplied=DirectPlaybackRequest.resolve(explicit,explicit.streamUrl,"LIVE");
+        assertSame(supplied,ProviderPlaybackPolicy.retryHeaders(supplied,explicit,403,1));
+    }
     @Test public void refusalsAndFreshLinkRecoveryAreBounded(){
         for(int code:new int[]{402,404,405,406,415,451})assertFalse(ProviderPlaybackPolicy.shouldRetry(code,0));
         assertTrue(ProviderPlaybackPolicy.shouldRetry(458,0));assertFalse(ProviderPlaybackPolicy.shouldRetry(458,1));

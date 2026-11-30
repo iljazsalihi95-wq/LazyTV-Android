@@ -46,9 +46,10 @@ public final class ProviderPlaybackPolicy {
         if(item instanceof M3uHeaders)for(String key:((M3uHeaders)item).requestHeaders().keySet())if(key.equalsIgnoreCase("User-Agent"))return stream;
         String ua=stream.headers.get("User-Agent");
         // Change only the app's default UA; preserve every provider-specific header.
-        if(ua==null||!ua.contains("Android TV")||!ua.contains("Chrome/120.0"))return stream;
+        boolean directDefault="true".equals(stream.metadata.get("app_default_user_agent"));
+        if(!directDefault&&(ua==null||!ua.contains("Android TV")||!ua.contains("Chrome/120.0")))return stream;
         Map<String,String> headers=new LinkedHashMap<>(stream.headers);
-        headers.put("User-Agent",code==409?"IPTVSmartersPro":"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+        headers.put("User-Agent",directDefault||code==409?"IPTVSmartersPro":"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
         return new ResolvedStream(stream.url,stream.streamType,stream.title,stream.artwork,stream.epgId,headers,stream.metadata);
     }
 }
