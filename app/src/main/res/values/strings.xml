@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">LazyTV PRO</string>
+    <string name="native_player_font_family" translatable="false">sans-serif</string>
 </resources>

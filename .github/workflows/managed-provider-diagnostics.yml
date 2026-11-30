@@ -1,0 +1,16 @@
+name: Managed IPTV read-only diagnostics
+on:
+  pull_request:
+    branches: [ main ]
+    paths: [ 'scripts/probe_managed_streams.py', '.github/workflows/managed-provider-diagnostics.yml' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provider-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read catalogs and first two stream responses without logging credentials
+        run: python3 scripts/probe_managed_streams.py

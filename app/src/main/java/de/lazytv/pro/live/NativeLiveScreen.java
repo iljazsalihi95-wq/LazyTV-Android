@@ -339,7 +339,8 @@ final class NativeLiveScreen extends android.view.ContextThemeWrapper {
     final String keptCategory = category == null ? null : category.id,
         keptChannel = current == null ? null : current.id;
     loading.setVisibility(View.VISIBLE);
-    status.setText(serverTen ? "Duke ngarkuar Server 10…" : "Duke ngarkuar playlistën…");
+    status.setText(serverTen ? "Duke ngarkuar Server 10…" : "Po ngarkohet lista…");
+    status.setVisibility(View.VISIBLE);
     worker.execute(
         () -> {
           try {
@@ -433,6 +434,7 @@ final class NativeLiveScreen extends android.view.ContextThemeWrapper {
                               ? "Katalogu nuk mund të ngarkohet."
                               : e.getMessage());
                   status.setText(msg);
+                  status.setVisibility(View.VISIBLE);
                   Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                 });
           }
@@ -1002,7 +1004,7 @@ final class NativeLiveScreen extends android.view.ContextThemeWrapper {
             || key == android.view.KeyEvent.KEYCODE_ENTER
             || key == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
         && !displayState.controls()) {
-      toggleControls();
+      showOverlay();
       return true;
     }
     if (key == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {

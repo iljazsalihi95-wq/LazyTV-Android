@@ -35,9 +35,12 @@ public class TvEntryDeviceTest {
     throw new AssertionError("Expected resumed screen: "+expected.getSimpleName());
   }
 
-  @Test public void homeRemoteOpensPremiumAndReturnsWithoutProcessExit() {
+  @Test public void homeRemoteOpensPremiumAndReturnsWithoutProcessExit() throws Exception {
     UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
     var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+    // A first-run runtime permission dialog pauses MainActivity. Grant only the emulator
+    // fixture permission before measuring the resumed Activity and remote navigation.
+    device.executeShellCommand("pm grant "+context.getPackageName()+" android.permission.ACCESS_COARSE_LOCATION");
     PlaylistStorage storage=new PlaylistStorage(context);
     storage.save(new Playlist("home-fixture","Fixture",PlaylistType.M3U_URL,"http://127.0.0.1:1/fixture.m3u","","","",1));storage.setActive("home-fixture");
     try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
@@ -51,7 +54,11 @@ public class TvEntryDeviceTest {
       });
       device.pressBack();device.pressBack();resumed(MainActivity.class);
       for(String label:new String[]{"MOVIES","SERIES"}){
-        var tile=device.findObject(androidx.test.uiautomator.By.text(label));assertNotNull(label,tile);tile.click();
+        device.waitForIdle();
+        device.pressDPadRight();
+        assertTrue("Remote focus: "+label,device.wait(androidx.test.uiautomator.Until.hasObject(
+            androidx.test.uiautomator.By.text(label).focused(true)),5000));
+        device.pressDPadCenter();
         resumed(de.lazytv.pro.catalog.CatalogActivity.class);device.pressBack();resumed(MainActivity.class);
       }
       device.pressHome();SystemClock.sleep(500);
