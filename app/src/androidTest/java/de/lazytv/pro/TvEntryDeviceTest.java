@@ -54,7 +54,11 @@ public class TvEntryDeviceTest {
       });
       device.pressBack();device.pressBack();resumed(MainActivity.class);
       for(String label:new String[]{"MOVIES","SERIES"}){
-        var tile=device.findObject(androidx.test.uiautomator.By.text(label));assertNotNull(label,tile);tile.click();
+        device.waitForIdle();
+        device.pressDPadRight();
+        assertTrue("Remote focus: "+label,device.wait(androidx.test.uiautomator.Until.hasObject(
+            androidx.test.uiautomator.By.text(label).focused(true)),5000));
+        device.pressDPadCenter();
         resumed(de.lazytv.pro.catalog.CatalogActivity.class);device.pressBack();resumed(MainActivity.class);
       }
       device.pressHome();SystemClock.sleep(500);
