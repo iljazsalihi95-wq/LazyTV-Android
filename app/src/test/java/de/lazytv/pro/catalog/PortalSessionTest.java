@@ -49,6 +49,24 @@ public class PortalSessionTest {
             assertFalse(lastLinkQuery.contains("expired"));
         }finally{premium.clear();other.clear();ServerTenPlaybackResolver.invalidateSession(item);}
     }
+    @Test public void managedRecoveryRefreshesOnlySelectedServerAndRetainsProviderHeaders()throws Exception{
+        independentTokens=true;rotateLinks=true;
+        Map<String,String> metadata=new LinkedHashMap<>();
+        metadata.put("managed_server","MASTER");metadata.put("User-Agent","FixtureAgent");
+        metadata.put("Referer",base+"/c/");metadata.put("Cookie","session=stale");
+        String url=base+"/play?mac=00%3A11%3A22%3A33%3A44%3A55&stream=91&play_token=expired";
+        StreamItem master=new StreamItem("91","Fixture","1","",url,"",CatalogType.LIVE,Collections.emptyList(),metadata);
+        ResolvedStream first=ManagedStalkerLinkResolver.resolve(master,false);
+        metadata.put("managed_server","Krystal");
+        StreamItem krystal=new StreamItem("91","Fixture","1","",url,"",CatalogType.LIVE,Collections.emptyList(),metadata);
+        ManagedStalkerLinkResolver.resolve(krystal,false);assertEquals(2,handshakes.get());
+        ResolvedStream recovered=ManagedStalkerLinkResolver.resolve(master,true);
+        assertEquals(3,handshakes.get());assertNotEquals(first.url,recovered.url);
+        assertEquals("FixtureAgent",recovered.headers.get("User-Agent"));
+        assertEquals(base+"/c/",recovered.headers.get("Referer"));
+        assertTrue(recovered.headers.get("Cookie").contains("session=local3"));
+        ManagedStalkerLinkResolver.resolve(krystal,false);assertEquals(3,handshakes.get());
+    }
     private Playlist playlist(){return new Playlist(UUID.randomUUID().toString(),"Local fixture",PlaylistType.STALKER_PORTAL,base+"/c/","","","00:11:22:33:44:55",1);}
     private static void reply(HttpExchange e,int code,String body)throws java.io.IOException{byte[] b=body.getBytes(StandardCharsets.UTF_8);e.sendResponseHeaders(code,b.length);try(java.io.OutputStream out=e.getResponseBody()){out.write(b);}e.close();}
     @Test public void alternateEndpointAndCookiesReuseAcrossAllCatalogs()throws Exception{

@@ -141,7 +141,10 @@ final class LivePlaybackSession {
               .build();
     } catch (RuntimeException | LinkageError devicePlayerFailure) {
       Log.w("LazyTV-FireTV", "Retrying player initialization with defaults", devicePlayerFailure);
-      player = new ExoPlayer.Builder(context).build();
+      player = new ExoPlayer.Builder(context)
+          .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSource)
+              .setLoadErrorHandlingPolicy(new FreshLinkLoadErrorPolicy(() -> freshLinkRefusals)))
+          .build();
     }
 
     playerView.setUseController(false);
