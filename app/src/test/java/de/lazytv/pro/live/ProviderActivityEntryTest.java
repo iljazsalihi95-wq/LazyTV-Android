@@ -127,7 +127,11 @@ public class ProviderActivityEntryTest {
       assertEquals("MANAGED_BACKEND|SERVER_10", module.identity());
       assertTrue(module.managed());
       assertTrue(module.source().requiresFreshLinkOn458());
-      assertFalse(new LiveSources.Managed(activity, "SERVER_20").requiresFreshLinkOn458());
+      for (String server : new String[] {"SERVER_20", "LAZI IPTV", "Krystal", "MASTER"}) {
+        LiveSources.Managed managed = new LiveSources.Managed(activity, server);
+        assertTrue(managed.requiresFreshLinkOn458());
+        managed.close();
+      }
     } finally {
       module.source().close();
       activity.finish();
