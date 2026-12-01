@@ -8,6 +8,7 @@ public final class ManagedBackendCatalogSource {
  private static final Map<String,Catalog> cachedCatalogs=new LinkedHashMap<>();private static final Map<String,Long> cachedCatalogAt=new LinkedHashMap<>();
  private String registryError="";public String registryError(){return registryError;}private final String endpoint; private final ManagedSheetCatalogSource sheets=new ManagedSheetCatalogSource();
  public ManagedBackendCatalogSource(Context context)throws CatalogException {seedRegistryCache(context);try(InputStream in=context.getAssets().open("lazytv_managed_backend.json")){ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1)bytes.write(buffer,0,n);endpoint=new JSONObject(bytes.toString("UTF-8")).getString("catalog_url");}catch(Exception invalid){throw new CatalogException("Konfigurimi i katalogut LazyTV nuk mund të lexohet");}}
+ ManagedBackendCatalogSource(String endpoint){this.endpoint=endpoint;}
  private static void seedRegistryCache(Context context){
   synchronized(CACHE_LOCK){
    if(cachedServers!=null)return;
@@ -27,7 +28,6 @@ public final class ManagedBackendCatalogSource {
   try{appendApiServers(HttpClient.get(endpoint+"?action=servers",null,null,12000),result,labels);registryAvailable=true;}catch(Exception e){registryError="API e regjistrit nuk u lexua";}
   try{for(ManagedSheetCatalogSource.Server source:sheets.servers().values()){if(!result.contains(source.id))result.add(source.id);labels.put(source.id,source.name);}registryAvailable=true;}catch(Exception e){registryError="SOURCES nuk u lexua";}
   if(!registryAvailable)synchronized(CACHE_LOCK){if(cachedServers!=null){labels.putAll(cachedLabels);return new ArrayList<>(cachedServers);}}
-  for(int n=1;n<=20;n++){String id=String.format(Locale.US,"SERVER_%02d",n);if(!result.contains(id))result.add(id);if(!labels.containsKey(id))labels.put(id,"Server "+n);}
   synchronized(CACHE_LOCK){cachedServers=new ArrayList<>(result);cachedLabels=new LinkedHashMap<>(labels);cachedServersAt=now;}
   return result;
  }
@@ -35,8 +35,9 @@ public final class ManagedBackendCatalogSource {
   JSONObject root=new JSONObject(body);if(!root.optBoolean("ok"))throw new CatalogException("SERVER_REGISTRY_REJECTED");JSONArray rows=root.getJSONArray("servers");
   for(int n=0;n<rows.length();n++){Object raw=rows.get(n);String name;if(raw instanceof JSONObject){JSONObject row=(JSONObject)raw;if(!row.optBoolean("active",true))continue;name=row.optString("name",row.optString("id","")).trim();}else name=String.valueOf(raw).trim();if(name.isEmpty()||name.length()>120)continue;if(!result.contains(name))result.add(name);labels.put(name,name);}
  }
- public Catalog load(String server)throws CatalogException {
-  long now=System.currentTimeMillis();String cacheKey=legacyApiName(server);synchronized(CACHE_LOCK){Long at=cachedCatalogAt.get(cacheKey);Catalog cached=cachedCatalogs.get(cacheKey);if(cached!=null&&at!=null&&now-at<CATALOG_TTL_MS)return cached;}
+ public Catalog load(String server)throws CatalogException {return load(server,false);}
+ public Catalog load(String server,boolean refresh)throws CatalogException {
+  long now=System.currentTimeMillis();String cacheKey=legacyApiName(server);synchronized(CACHE_LOCK){Long at=cachedCatalogAt.get(cacheKey);Catalog cached=cachedCatalogs.get(cacheKey);if(!refresh&&cached!=null&&at!=null&&now-at<CATALOG_TTL_MS)return cached;}
   CatalogException apiFailure=null,sheetFailure=null;String apiServer=legacyApiName(server);
   try{Catalog api=parse(apiServer,HttpClient.get(endpoint+"?action=channels&server="+HttpClient.enc(apiServer)+"&_ts="+System.currentTimeMillis(),null));if(!api.isEmpty()){cacheCatalog(cacheKey,api,now);return api;}}catch(CatalogException unavailable){apiFailure=unavailable;}
   ManagedSheetCatalogSource.Server registered=server!=null&&server.matches("SERVER_[0-9]+")?sheets.servers().get(server):null;
@@ -54,21 +55,24 @@ public final class ManagedBackendCatalogSource {
  }
  public SeriesDetails loadSeries(String server,Series series)throws CatalogException {Catalog all=load(server);SeriesDetails out=new SeriesDetails();out.metadata.putAll(series.metadata);Set<Integer> seasons=new TreeSet<>();for(StreamItem item:all.items)if(item instanceof Episode){Episode episode=(Episode)item;if(series.id.equals(episode.seriesId)){seasons.add(episode.seasonNumber);out.episodes.computeIfAbsent(episode.seasonNumber,n->new ArrayList<>()).add(episode);}}for(int number:seasons){out.seasons.add(new Season(series.id+"|"+number,"Sezoni "+number,series.id,number,series.logo));out.episodes.get(number).sort((a,b)->Integer.compare(a.episodeNumber,b.episodeNumber));}return out;}
  public ResolvedStream resolve(String server,StreamItem selected,boolean forceFresh)throws CatalogException {
-  if(selected!=null&&selected.type==CatalogType.LIVE&&ServerTenPlaybackResolver.canRefresh(selected))return ServerTenPlaybackResolver.resolve(selected);
-  if(ManagedStalkerLinkResolver.canRefresh(selected))return ManagedStalkerLinkResolver.resolve(selected);
+  if(selected==null)throw new CatalogException("Kanali mungon");
+  if(ManagedStalkerLinkResolver.canRefresh(selected))return ManagedStalkerLinkResolver.resolve(selected,forceFresh);
   StreamItem item=selected;String raw=item.streamUrl==null?"":item.streamUrl.trim();
-  if((forceFresh&&expiring(raw))||refreshBeforeStart(server,raw)){
-   try{String freshServer=legacyApiName(server);Catalog fresh=parse(freshServer,HttpClient.get(endpoint+"?action=channels&server="+HttpClient.enc(freshServer)+"&_ts="+System.currentTimeMillis(),null));cacheCatalog(freshServer,fresh,System.currentTimeMillis());StreamItem matched=server!=null&&server.matches("SERVER_[0-9]+")?matchNumberedSelection(fresh,selected):matchSelected(fresh,selected);if(matched!=null){item=matched;raw=item.streamUrl==null?"":item.streamUrl.trim();}}catch(CatalogException unavailable){}
+  if(forceFresh||refreshBeforeStart(server,raw)){
+   // Reload both signed and ordinary URLs. Providers can move a direct stream as well.
+   Catalog fresh=load(server,true);
+   StreamItem matched=matchNumberedSelection(fresh,selected);
+   if(matched==null)throw new CatalogException("Kanali nuk gjendet më në katalogun e rifreskuar");
+   item=matched;raw=item.streamUrl==null?"":item.streamUrl.trim();
   }
-  if(item.type==CatalogType.LIVE&&ServerTenPlaybackResolver.canRefresh(item))return ServerTenPlaybackResolver.resolve(item);
-  if(ManagedStalkerLinkResolver.canRefresh(item))return ManagedStalkerLinkResolver.resolve(item);
+  if(ManagedStalkerLinkResolver.canRefresh(item))return ManagedStalkerLinkResolver.resolve(item,forceFresh);
   String url=raw;if(url.regionMatches(true,0,"ffmpeg ",0,7))url=url.substring(7).trim();
   if(url.matches("(?i)^https?://.*"))return DirectPlaybackRequest.resolve(item,url,item.meta("managed_transport").isEmpty()?item.type.name():item.meta("managed_transport"));
   throw new CatalogException("Backend-i nuk ktheu link playback të vlefshëm");
  }
- // Numbered managed servers are re-read from the owner API immediately before every playback.
- // LazyIPTV remains untouched; Premium/SERVER_10 keeps its dedicated signed/create_link resolver.
- static boolean refreshBeforeStart(String server,String raw){return server!=null&&server.matches("SERVER_[0-9]+")&&!"SERVER_10".equalsIgnoreCase(server);}
+ // Signed named sources also need a current reference before starting playback.
+ // SERVER_10 retains the Premium screen's dedicated resolver.
+ static boolean refreshBeforeStart(String server,String raw){return server!=null&&!"SERVER_10".equalsIgnoreCase(server)&&(server.matches("SERVER_[0-9]+")||expiring(raw));}
  static StreamItem matchNumberedSelection(Catalog catalog,StreamItem selected){
   String source=selected.meta("managed_source_id"),original=selected.meta("managed_original_item_id");
   for(StreamItem candidate:catalog.items){
@@ -78,7 +82,6 @@ public final class ManagedBackendCatalogSource {
   }
   return null;
  }
- private static StreamItem matchSelected(Catalog catalog,StreamItem selected){String selectedSource=selected.meta("managed_source_id"),selectedOriginal=selected.meta("managed_original_item_id");for(StreamItem candidate:catalog.items){String candidateSource=candidate.meta("managed_source_id");boolean sameId=candidate.id.equals(selected.id)||(!selectedSource.isEmpty()&&(candidate.id.equals(selectedSource)||candidate.id.endsWith("|"+selectedSource)||selected.id.endsWith("|"+candidate.id)||selectedSource.equals(candidateSource)))||(!selectedOriginal.isEmpty()&&candidate.id.equals(selectedOriginal));boolean sameName=selected.name!=null&&selected.name.equals(candidate.name);if(candidate.type==selected.type&&(sameId||sameName))return candidate;}return null;}
  static boolean expiring(String url){if(url==null)return false;String lower=url.toLowerCase(Locale.ROOT);return lower.contains("play_token=")||lower.contains("token=")||lower.contains("expires=")||lower.startsWith("ffmpeg ");}
  static Catalog parse(String server,String body)throws CatalogException {try{JSONObject root=new JSONObject(body);if(!root.optBoolean("ok"))throw new CatalogException("API LazyTV refuzoi kanalet");JSONArray rows=root.optJSONArray("channels");if(rows==null)throw new CatalogException("API LazyTV nuk ktheu kanale");Catalog catalog=new Catalog();Map<String,Category> categories=new LinkedHashMap<>();for(int n=0;n<rows.length();n++){JSONObject row=rows.optJSONObject(n);if(row==null||!row.optBoolean("active",true))continue;String name=first(row,"name","tvgName"),url=first(row,"url","STREAM_URL_CMD");if(name.isEmpty()||url.isEmpty())continue;String category=first(row,"category","group");if(category.isEmpty())category="Të tjera";boolean linear24="live24".equalsIgnoreCase(first(row,"type"))||ManagedSheetCatalogSource.twentyFourCategory(category);String country=ManagedCountryResolver.resolve(first(row,"country_code","countryCode"),first(row,"country"),category,name);String categoryId="managed|"+server+"|"+(linear24?"24_7|":"")+country+"|"+category;String id=first(row,"id","sourceId","streamId");if(id.isEmpty())id=server+"|"+name+"|"+category;if(!categories.containsKey(categoryId)){Category value=new Category(categoryId,(linear24?"24/7 • ":"")+category,CatalogType.LIVE,country);categories.put(categoryId,value);catalog.categories.add(value);}Map<String,String> metadata=new LinkedHashMap<>();metadata.put("managed_server",server);for(String field:new String[]{"xmltv_url","epg_now","epg_next","epg_channel_id"}){String epgValue=first(row,field,field.toUpperCase(Locale.ROOT));if(!epgValue.isEmpty())metadata.put(field,epgValue);}
 String portal=first(row,"portal_url","portal"),mac=first(row,"mac"),original=first(row,"stalker_original_cmd","original_cmd");
@@ -86,6 +89,6 @@ if(!portal.isEmpty()&&mac.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")&&!original
  metadata.put("portal_url",portal);metadata.put("mac",mac);metadata.put("stalker_original_cmd",original);
 }else if(url.matches("(?i)^https?://.*"))metadata.put("managed_direct","true");
 JSONObject suppliedHeaders=row.optJSONObject("headers");if(suppliedHeaders==null)suppliedHeaders=row.optJSONObject("request_headers");for(String header:new String[]{"User-Agent","Referer","Origin","Cookie","Authorization","Accept","X-User-Agent"}){String value=suppliedHeaders==null?"":suppliedHeaders.optString(header,"");if(value.isEmpty())value=first(row,header,header.toLowerCase(Locale.ROOT).replace('-','_'));if(!value.isEmpty())metadata.put(header,value);}metadata.put("managed_source_id",id);metadata.put("managed_transport",first(row,"type"));metadata.put("managed_tab",linear24?"24_7":"LIVE");catalog.items.add(new StreamItem(id,name,categoryId,first(row,"logo"),url,first(row,"tvgId","tvg_id","TVG_ID","epg_id","EPG_ID"),CatalogType.LIVE,Collections.emptyList(),metadata));}if(catalog.isEmpty())throw new CatalogException("Serveri nuk ka kanale aktive");return catalog;}catch(JSONException invalid){throw new CatalogException("Përgjigjja e API LazyTV nuk është e vlefshme");}}
- private static String legacyApiName(String server){if(server==null)return "";String value=server.trim();if(value.equalsIgnoreCase("KRYSTAL"))return "Krystal";if(value.equalsIgnoreCase("LAZYIPTV")||value.equalsIgnoreCase("LAZIIPTV")||value.equalsIgnoreCase("LAZI IPTV"))return "LAZI IPTV";if(value.equalsIgnoreCase("MASTER"))return "MASTER";if(value.equalsIgnoreCase("SARAY DARK")||value.equalsIgnoreCase("SARAYDARK"))return "SARAY DARK";return value;}
+ static String legacyApiName(String server){if(server==null)return "";String value=server.trim();if(value.equalsIgnoreCase("KRYSTAL"))return "Krystal";if(value.equalsIgnoreCase("LAZYIPTV")||value.equalsIgnoreCase("LAZIIPTV")||value.equalsIgnoreCase("LAZI IPTV")||value.equalsIgnoreCase("LAZY IPTV")||value.equalsIgnoreCase("LAZY_IPTV")||value.equalsIgnoreCase("LAZI_IPTV"))return "LAZI IPTV";if(value.equalsIgnoreCase("MASTER"))return "MASTER";if(value.equalsIgnoreCase("SARAY DARK")||value.equalsIgnoreCase("SARAYDARK"))return "SARAY DARK";return value;}
  private static String first(JSONObject row,String... keys){for(String key:keys){String value=row.optString(key).trim();if(!value.isEmpty()&&!"null".equals(value))return value;}return "";}
 }

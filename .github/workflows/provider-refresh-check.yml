@@ -1,0 +1,33 @@
+name: Managed provider refresh checks
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/provider-refresh-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Run Android tests and compile APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: provider-refresh-test-results
+          path: app/build/test-results/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LazyTV-624-debug-verification
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
