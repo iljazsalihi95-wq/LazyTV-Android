@@ -76,7 +76,7 @@ final class LiveSources {
 
   static final class Managed implements Source {
     public boolean requiresFreshLinkOn458() {
-      return "SERVER_10".equalsIgnoreCase(name);
+      return true;
     }
 
     public void close() {
@@ -90,11 +90,11 @@ final class LiveSources {
     Managed(Context c, String name) throws CatalogException {
       source = new ManagedBackendCatalogSource(c);
       this.name = name;
-      ownerSession = requiresFreshLinkOn458() ? new ServerTenPlaybackResolver.OwnerSession() : null;
+      ownerSession = "SERVER_10".equalsIgnoreCase(name) ? new ServerTenPlaybackResolver.OwnerSession() : null;
     }
 
     public Catalog load() throws Exception {
-      return source.load(name);
+      return source.load(name, true);
     }
 
     public ResolvedStream resolve(StreamItem item, boolean refresh) throws Exception {
