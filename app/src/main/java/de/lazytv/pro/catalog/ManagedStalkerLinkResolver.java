@@ -23,7 +23,8 @@ final class ManagedStalkerLinkResolver {
   }
   throw new CatalogException("Provider-i nuk konfirmoi një film VOD me CMD origjinale për këtë hyrje");
  }
- static ResolvedStream resolve(StreamItem item)throws CatalogException {
+ static ResolvedStream resolve(StreamItem item)throws CatalogException {return resolve(item,false);}
+ static ResolvedStream resolve(StreamItem item,boolean forceFresh)throws CatalogException {
   if(needsMovieCommand(item))item=verifyMovie(item);
   ServerTenPlaybackResolver.Reference ref=ServerTenPlaybackResolver.reference(item);
   if(ref==null)throw new CatalogException("Mungon identiteti i portalit për fresh create_link");
@@ -31,6 +32,7 @@ final class ManagedStalkerLinkResolver {
   StreamItem original;if(item instanceof Episode){Episode ep=(Episode)item;original=new Episode(item.id,item.name,ep.seriesId,item.categoryId,item.logo,ref.command,ep.extension,ep.duration,ep.seasonNumber,ep.episodeNumber,item.metadata);}else original=new StreamItem(item.id,item.name,item.categoryId,item.logo,ref.command,item.tvgId,item.type);
   StalkerCatalogSource.LinkResult fresh;
   synchronized(source){
+   if(forceFresh)source.clear();
    try{fresh=source.resolve(portal,original);}
    catch(ProviderHttpException e){
     if(e.status!=456)throw e;
@@ -41,6 +43,8 @@ final class ManagedStalkerLinkResolver {
    }
   }
   Map<String,String> metadata=new LinkedHashMap<>(item.metadata);metadata.put("stalker_session","true");
-  return new ResolvedStream(fresh.url,item.type.name(),item.name,item.logo,item.tvgId,fresh.headers,metadata);
+  Map<String,String> headers=new LinkedHashMap<>(fresh.headers);
+  for(String name:new String[]{"User-Agent","Referer","Origin","X-User-Agent"}){String value=item.meta(name);if(value.isEmpty())value=item.meta(name.toLowerCase(Locale.ROOT).replace('-','_'));if(!value.isEmpty()&&!value.contains("\r")&&!value.contains("\n"))headers.put(name,value);}
+  return new ResolvedStream(fresh.url,item.type.name(),item.name,item.logo,item.tvgId,headers,metadata);
  }
 }
